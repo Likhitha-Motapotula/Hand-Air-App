@@ -1,0 +1,906 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Hand Air Draw — Gesture Doodler</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=DM+Sans:wght@300;400;500&display=swap');
+
+  :root {
+    --bg: #0a0a0f;
+    --surface: #13131a;
+    --surface2: #1c1c28;
+    --border: rgba(255,255,255,0.08);
+    --accent: #7c6ff7;
+    --accent2: #4ecdc4;
+    --accent3: #ff6b9d;
+    --text: #e8e8f0;
+    --muted: #6b6b80;
+    --glow: rgba(124,111,247,0.4);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'DM Sans', sans-serif;
+    height: 100vh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  #header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 20px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    z-index: 10;
+    flex-shrink: 0;
+  }
+
+  #header h1 {
+    font-family: 'Space Mono', monospace;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  #status-badge {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--muted);
+    font-family: 'Space Mono', monospace;
+  }
+
+  #status-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--muted);
+    transition: background 0.3s;
+  }
+  #status-dot.active { background: #4ade80; box-shadow: 0 0 6px #4ade80; }
+  #status-dot.drawing { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
+
+  #main {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  #canvas-container {
+    position: relative;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  #video {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    object-fit: cover;
+    transform: scaleX(-1);
+    opacity: 0.18;
+  }
+
+  #draw-canvas {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+  }
+
+  #overlay-canvas {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    pointer-events: none;
+  }
+
+  #gesture-hint {
+    position: absolute;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(19,19,26,0.85);
+    border: 1px solid var(--border);
+    border-radius: 24px;
+    padding: 8px 20px;
+    font-size: 13px;
+    color: var(--muted);
+    backdrop-filter: blur(10px);
+    transition: all 0.3s;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+
+  #gesture-hint.active {
+    color: var(--text);
+    border-color: var(--accent);
+    box-shadow: 0 0 20px var(--glow);
+  }
+
+  #sidebar {
+    width: 220px;
+    background: var(--surface);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    flex-shrink: 0;
+  }
+
+  .sidebar-section {
+    padding: 16px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .sidebar-section h3 {
+    font-size: 10px;
+    font-family: 'Space Mono', monospace;
+    letter-spacing: 0.12em;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-bottom: 12px;
+  }
+
+  .color-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 6px;
+  }
+
+  .color-btn {
+    width: 100%;
+    aspect-ratio: 1;
+    border-radius: 6px;
+    border: 2px solid transparent;
+    cursor: pointer;
+    transition: transform 0.15s, border-color 0.15s;
+  }
+
+  .color-btn:hover { transform: scale(1.15); }
+  .color-btn.active { border-color: white; transform: scale(1.1); }
+
+  .slider-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+
+  .slider-row label {
+    font-size: 11px;
+    color: var(--muted);
+    width: 50px;
+    flex-shrink: 0;
+  }
+
+  .slider-row input[type=range] {
+    flex: 1;
+    -webkit-appearance: none;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--surface2);
+    outline: none;
+  }
+
+  .slider-row input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px; height: 14px;
+    border-radius: 50%;
+    background: var(--accent);
+    cursor: pointer;
+    box-shadow: 0 0 6px var(--glow);
+  }
+
+  .slider-row span {
+    font-size: 11px;
+    font-family: 'Space Mono', monospace;
+    color: var(--text);
+    width: 28px;
+    text-align: right;
+  }
+
+  .tool-btn {
+    width: 100%;
+    padding: 8px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface2);
+    color: var(--text);
+    font-family: 'DM Sans', sans-serif;
+    font-size: 13px;
+    cursor: pointer;
+    transition: all 0.2s;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+
+  .tool-btn:hover {
+    border-color: var(--accent);
+    background: rgba(124,111,247,0.1);
+  }
+
+  .tool-btn.active {
+    border-color: var(--accent);
+    background: rgba(124,111,247,0.2);
+    color: #a09af7;
+  }
+
+  .tool-btn .icon {
+    font-size: 16px;
+    width: 20px;
+    text-align: center;
+  }
+
+  #ai-panel {
+    flex: 1;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 0;
+  }
+
+  #ai-panel h3 {
+    font-size: 10px;
+    font-family: 'Space Mono', monospace;
+    letter-spacing: 0.12em;
+    color: var(--muted);
+    text-transform: uppercase;
+  }
+
+  #ai-describe-btn {
+    padding: 10px;
+    border-radius: 8px;
+    border: 1px solid rgba(124,111,247,0.4);
+    background: rgba(124,111,247,0.12);
+    color: #a09af7;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.2s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  #ai-describe-btn:hover {
+    background: rgba(124,111,247,0.25);
+    box-shadow: 0 0 16px var(--glow);
+  }
+
+  #ai-describe-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  #ai-response {
+    flex: 1;
+    background: var(--surface2);
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    padding: 12px;
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--muted);
+    overflow-y: auto;
+    min-height: 80px;
+  }
+
+  #ai-response.loading {
+    color: var(--accent);
+    font-family: 'Space Mono', monospace;
+  }
+
+  #ai-response.has-response {
+    color: var(--text);
+  }
+
+  #loading-screen {
+    position: fixed;
+    inset: 0;
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    z-index: 100;
+    transition: opacity 0.5s;
+  }
+
+  #loading-screen h2 {
+    font-family: 'Space Mono', monospace;
+    font-size: 18px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  #loading-screen p {
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  .spinner {
+    width: 40px; height: 40px;
+    border: 2px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  #gesture-overlay {
+    position: absolute;
+    top: 16px;
+    left: 16px;
+    background: rgba(19,19,26,0.8);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px;
+    font-size: 11px;
+    backdrop-filter: blur(10px);
+    pointer-events: none;
+  }
+
+  #gesture-overlay .g-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+    color: var(--muted);
+    transition: color 0.2s;
+  }
+
+  #gesture-overlay .g-row.active {
+    color: var(--accent2);
+  }
+
+  #gesture-overlay .g-row:last-child { margin-bottom: 0; }
+
+  #apikey-modal {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.7);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 200;
+    backdrop-filter: blur(6px);
+  }
+
+  #apikey-modal.hidden { display: none; }
+
+  #apikey-box {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 28px;
+    width: 360px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  #apikey-box h2 {
+    font-family: 'Space Mono', monospace;
+    font-size: 16px;
+    color: var(--accent);
+  }
+
+  #apikey-box p {
+    font-size: 13px;
+    color: var(--muted);
+    line-height: 1.5;
+  }
+
+  #apikey-box input {
+    padding: 10px 14px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface2);
+    color: var(--text);
+    font-family: 'Space Mono', monospace;
+    font-size: 12px;
+    outline: none;
+    width: 100%;
+  }
+
+  #apikey-box input:focus {
+    border-color: var(--accent);
+  }
+
+  #apikey-box button {
+    padding: 10px;
+    border-radius: 8px;
+    border: none;
+    background: var(--accent);
+    color: white;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: opacity 0.2s;
+  }
+
+  #apikey-box button:hover { opacity: 0.85; }
+
+  #clear-btn {
+    border-top: 1px solid var(--border);
+  }
+</style>
+</head>
+<body>
+
+<div id="loading-screen">
+  <div class="spinner"></div>
+  <h2>HAND AIR DRAW</h2>
+  <p>Loading MediaPipe Hands...</p>
+</div>
+
+<div id="apikey-modal" class="hidden">
+  <div id="apikey-box">
+    <h2>Claude API Key</h2>
+    <p>Enter your Anthropic API key to enable AI drawing descriptions. Get one at console.anthropic.com</p>
+    <input type="password" id="api-key-input" placeholder="sk-ant-..." />
+    <button id="apikey-save-btn">Save & Continue</button>
+    <button id="apikey-skip-btn" style="background: var(--surface2); color: var(--muted); border: 1px solid var(--border);">Skip for now</button>
+  </div>
+</div>
+
+<div id="header">
+  <h1>✦ HAND AIR DRAW</h1>
+  <div id="status-badge">
+    <div id="status-dot"></div>
+    <span id="status-text">Initializing...</span>
+  </div>
+</div>
+
+<div id="main">
+  <div id="canvas-container">
+    <video id="video" autoplay muted playsinline></video>
+    <canvas id="draw-canvas"></canvas>
+    <canvas id="overlay-canvas"></canvas>
+    <div id="gesture-overlay">
+      <div class="g-row" id="g-draw">☝️ &nbsp;Index finger → draw</div>
+      <div class="g-row" id="g-erase">✋ &nbsp;Open palm → erase</div>
+      <div class="g-row" id="g-idle">✊ &nbsp;Fist → idle</div>
+      <div class="g-row" id="g-clear">🤏 &nbsp;Pinch → clear all</div>
+    </div>
+    <div id="gesture-hint">Waiting for hand...</div>
+  </div>
+
+  <div id="sidebar">
+    <div class="sidebar-section">
+      <h3>Colors</h3>
+      <div class="color-grid" id="color-grid"></div>
+    </div>
+
+    <div class="sidebar-section">
+      <h3>Brush</h3>
+      <div class="slider-row">
+        <label>Size</label>
+        <input type="range" id="size-slider" min="2" max="40" value="8">
+        <span id="size-val">8</span>
+      </div>
+      <div class="slider-row">
+        <label>Opacity</label>
+        <input type="range" id="opacity-slider" min="10" max="100" value="90">
+        <span id="opacity-val">90%</span>
+      </div>
+    </div>
+
+    <div class="sidebar-section">
+      <h3>Mode</h3>
+      <button class="tool-btn active" id="mode-draw"><span class="icon">✏️</span> Draw</button>
+      <button class="tool-btn" id="mode-erase"><span class="icon">🩹</span> Eraser</button>
+      <button class="tool-btn" id="mode-neon"><span class="icon">✨</span> Neon</button>
+    </div>
+
+    <div class="sidebar-section" id="clear-btn">
+      <button class="tool-btn" id="clear-canvas-btn"><span class="icon">🗑️</span> Clear Canvas</button>
+      <button class="tool-btn" id="save-btn"><span class="icon">💾</span> Save PNG</button>
+    </div>
+
+    <div id="ai-panel">
+      <h3>AI Describe</h3>
+      <button id="ai-describe-btn">✦ Ask Claude</button>
+      <div id="ai-response">Draw something, then tap "Ask Claude" to get an AI description of your artwork.</div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1646424915/hands.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils@0.3.1640029074/camera_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils@0.3.1620248257/drawing_utils.js" crossorigin="anonymous"></script>
+
+<script>
+const COLORS = [
+  '#ffffff','#ff6b9d','#7c6ff7','#4ecdc4','#ffd93d',
+  '#ff6b35','#6bcb77','#4d96ff','#ff9f1c','#e63946',
+  '#06d6a0','#118ab2','#f72585','#b5e48c','#9b5de5'
+];
+
+let currentColor = '#ffffff';
+let brushSize = 8;
+let brushOpacity = 0.9;
+let drawMode = 'draw';
+let isDrawing = false;
+let lastX = null, lastY = null;
+let currentGesture = 'idle';
+let apiKey = localStorage.getItem('anthropic_key') || '';
+let handVisible = false;
+let pinchCooldown = 0;
+
+const video = document.getElementById('video');
+const drawCanvas = document.getElementById('draw-canvas');
+const overlayCanvas = document.getElementById('overlay-canvas');
+const dCtx = drawCanvas.getContext('2d');
+const oCtx = overlayCanvas.getContext('2d');
+const loadingScreen = document.getElementById('loading-screen');
+const statusDot = document.getElementById('status-dot');
+const statusText = document.getElementById('status-text');
+const gestureHint = document.getElementById('gesture-hint');
+
+function resizeCanvases() {
+  const container = document.getElementById('canvas-container');
+  const w = container.clientWidth;
+  const h = container.clientHeight;
+  const imageData = dCtx.getImageData(0, 0, drawCanvas.width, drawCanvas.height);
+  drawCanvas.width = w;
+  drawCanvas.height = h;
+  overlayCanvas.width = w;
+  overlayCanvas.height = h;
+  dCtx.putImageData(imageData, 0, 0);
+}
+
+window.addEventListener('resize', resizeCanvases);
+resizeCanvases();
+
+// Color grid
+const colorGrid = document.getElementById('color-grid');
+COLORS.forEach((c, i) => {
+  const btn = document.createElement('button');
+  btn.className = 'color-btn' + (i === 0 ? ' active' : '');
+  btn.style.background = c;
+  btn.onclick = () => {
+    document.querySelectorAll('.color-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentColor = c;
+  };
+  colorGrid.appendChild(btn);
+});
+
+// Sliders
+const sizeSlider = document.getElementById('size-slider');
+const sizeVal = document.getElementById('size-val');
+const opacitySlider = document.getElementById('opacity-slider');
+const opacityVal = document.getElementById('opacity-val');
+
+sizeSlider.oninput = () => { brushSize = +sizeSlider.value; sizeVal.textContent = brushSize; };
+opacitySlider.oninput = () => {
+  brushOpacity = +opacitySlider.value / 100;
+  opacityVal.textContent = opacitySlider.value + '%';
+};
+
+// Mode buttons
+document.getElementById('mode-draw').onclick = () => setMode('draw');
+document.getElementById('mode-erase').onclick = () => setMode('erase');
+document.getElementById('mode-neon').onclick = () => setMode('neon');
+
+function setMode(m) {
+  drawMode = m;
+  document.querySelectorAll('[id^=mode-]').forEach(b => b.classList.remove('active'));
+  document.getElementById('mode-' + m).classList.add('active');
+}
+
+document.getElementById('clear-canvas-btn').onclick = () => {
+  dCtx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+};
+
+document.getElementById('save-btn').onclick = () => {
+  const link = document.createElement('a');
+  link.download = 'air-drawing.png';
+  link.href = drawCanvas.toDataURL();
+  link.click();
+};
+
+// API Key modal
+document.getElementById('apikey-save-btn').onclick = () => {
+  const val = document.getElementById('api-key-input').value.trim();
+  if (val) {
+    apiKey = val;
+    localStorage.setItem('anthropic_key', val);
+  }
+  document.getElementById('apikey-modal').classList.add('hidden');
+};
+
+document.getElementById('apikey-skip-btn').onclick = () => {
+  document.getElementById('apikey-modal').classList.add('hidden');
+};
+
+// AI describe
+document.getElementById('ai-describe-btn').onclick = async () => {
+  if (!apiKey) {
+    document.getElementById('apikey-modal').classList.remove('hidden');
+    return;
+  }
+  const btn = document.getElementById('ai-describe-btn');
+  const resp = document.getElementById('ai-response');
+  btn.disabled = true;
+  resp.className = 'loading';
+  resp.textContent = 'Analyzing your drawing...';
+
+  try {
+    const dataUrl = drawCanvas.toDataURL('image/png');
+    const base64 = dataUrl.split(',')[1];
+
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true'
+      },
+      body: JSON.stringify({
+        model: 'claude-sonnet-4-20250514',
+        max_tokens: 200,
+        messages: [{
+          role: 'user',
+          content: [
+            {
+              type: 'image',
+              source: { type: 'base64', media_type: 'image/png', data: base64 }
+            },
+            {
+              type: 'text',
+              text: 'This is a finger-drawn sketch made in the air using hand tracking. Describe what you see in 2-3 sentences. Be imaginative and playful about what the drawing might represent.'
+            }
+          ]
+        }]
+      })
+    });
+
+    const data = await res.json();
+    if (data.content && data.content[0]) {
+      resp.className = 'has-response';
+      resp.textContent = data.content[0].text;
+    } else {
+      throw new Error(data.error?.message || 'No response');
+    }
+  } catch (e) {
+    resp.className = '';
+    resp.textContent = 'Error: ' + e.message + '. Check your API key.';
+  }
+  btn.disabled = false;
+};
+
+// Gesture detection
+function detectGesture(landmarks) {
+  const tips = [8, 12, 16, 20];
+  const pips = [6, 10, 14, 18];
+  const wrist = landmarks[0];
+  const indexTip = landmarks[8];
+  const thumbTip = landmarks[4];
+  const middleTip = landmarks[12];
+
+  // Finger extended if tip is above pip (lower y)
+  const extended = tips.map((t, i) => landmarks[t].y < landmarks[pips[i]].y);
+  const anyExtended = extended.some(Boolean);
+  const allExtended = extended.every(Boolean);
+  const onlyIndex = extended[0] && !extended[1] && !extended[2] && !extended[3];
+  const thumbIndexClose = Math.hypot(thumbTip.x - indexTip.x, thumbTip.y - indexTip.y) < 0.06;
+  const noneExtended = !anyExtended;
+
+  if (onlyIndex) return 'draw';
+  if (allExtended) return 'erase';
+  if (thumbIndexClose && !extended[1]) return 'pinch';
+  if (noneExtended) return 'idle';
+  return 'idle';
+}
+
+function drawCursor(x, y, gesture) {
+  oCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+  const cx = overlayCanvas.width - x * overlayCanvas.width;
+  const cy = y * overlayCanvas.height;
+
+  oCtx.beginPath();
+  oCtx.arc(cx, cy, brushSize / 2 + 4, 0, Math.PI * 2);
+
+  let cursorColor;
+  if (gesture === 'draw') cursorColor = currentColor;
+  else if (gesture === 'erase') cursorColor = '#ff6b6b';
+  else if (gesture === 'pinch') cursorColor = '#ffd93d';
+  else cursorColor = 'rgba(255,255,255,0.3)';
+
+  oCtx.strokeStyle = cursorColor;
+  oCtx.lineWidth = 2;
+  oCtx.stroke();
+
+  if (gesture === 'draw') {
+    oCtx.beginPath();
+    oCtx.arc(cx, cy, 3, 0, Math.PI * 2);
+    oCtx.fillStyle = cursorColor;
+    oCtx.fill();
+  }
+}
+
+function drawOnCanvas(x, y, gesture) {
+  const cx = drawCanvas.width - x * drawCanvas.width;
+  const cy = y * drawCanvas.height;
+
+  if (gesture === 'draw' || (gesture === 'draw' && drawMode !== 'idle')) {
+    const mode = drawMode;
+
+    if (mode === 'erase') {
+      dCtx.globalCompositeOperation = 'destination-out';
+      dCtx.beginPath();
+      dCtx.arc(cx, cy, brushSize * 2, 0, Math.PI * 2);
+      dCtx.fill();
+      dCtx.globalCompositeOperation = 'source-over';
+      return;
+    }
+
+    dCtx.globalAlpha = brushOpacity;
+
+    if (mode === 'neon') {
+      dCtx.shadowBlur = 20;
+      dCtx.shadowColor = currentColor;
+      dCtx.strokeStyle = currentColor;
+      dCtx.lineWidth = brushSize * 0.5;
+      dCtx.globalCompositeOperation = 'screen';
+    } else {
+      dCtx.shadowBlur = 0;
+      dCtx.strokeStyle = currentColor;
+      dCtx.lineWidth = brushSize;
+      dCtx.globalCompositeOperation = 'source-over';
+    }
+
+    dCtx.lineCap = 'round';
+    dCtx.lineJoin = 'round';
+
+    if (lastX !== null) {
+      dCtx.beginPath();
+      dCtx.moveTo(lastX, lastY);
+      dCtx.lineTo(cx, cy);
+      dCtx.stroke();
+    }
+
+    dCtx.shadowBlur = 0;
+    dCtx.globalAlpha = 1;
+    dCtx.globalCompositeOperation = 'source-over';
+
+    lastX = cx;
+    lastY = cy;
+  } else if (gesture === 'erase') {
+    // Palm erase: large eraser
+    dCtx.globalCompositeOperation = 'destination-out';
+    dCtx.beginPath();
+    dCtx.arc(cx, cy, 40, 0, Math.PI * 2);
+    dCtx.fill();
+    dCtx.globalCompositeOperation = 'source-over';
+    lastX = null; lastY = null;
+  } else {
+    lastX = null;
+    lastY = null;
+  }
+}
+
+function updateGestureUI(gesture) {
+  const ids = { draw: 'g-draw', erase: 'g-erase', idle: 'g-idle', pinch: 'g-clear' };
+  Object.values(ids).forEach(id => document.getElementById(id)?.classList.remove('active'));
+  if (ids[gesture]) document.getElementById(ids[gesture])?.classList.add('active');
+
+  const hints = {
+    draw: '✏️  Drawing...',
+    erase: '✋  Erasing...',
+    idle: '✊  Resting',
+    pinch: '🤏  Pinch detected'
+  };
+  gestureHint.textContent = hints[gesture] || 'Tracking hand...';
+  gestureHint.className = gesture !== 'idle' ? 'active' : '';
+
+  statusDot.className = gesture === 'draw' ? 'drawing' : 'active';
+  statusText.textContent = gesture === 'draw' ? 'Drawing' : gesture === 'erase' ? 'Erasing' : 'Tracking';
+}
+
+// MediaPipe setup
+async function initMediaPipe() {
+  try {
+    const hands = new Hands({
+      locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1646424915/${file}`
+    });
+
+    hands.setOptions({
+      maxNumHands: 1,
+      modelComplexity: 1,
+      minDetectionConfidence: 0.7,
+      minTrackingConfidence: 0.5
+    });
+
+    hands.onResults((results) => {
+      if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+        const landmarks = results.multiHandLandmarks[0];
+        const gesture = detectGesture(landmarks);
+        const indexTip = landmarks[8];
+
+        handVisible = true;
+        currentGesture = gesture;
+        updateGestureUI(gesture);
+        drawCursor(indexTip.x, indexTip.y, gesture);
+        drawOnCanvas(indexTip.x, indexTip.y, gesture);
+
+        if (gesture === 'pinch') {
+          if (pinchCooldown <= 0) {
+            dCtx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+            pinchCooldown = 40;
+          }
+        }
+        if (pinchCooldown > 0) pinchCooldown--;
+
+      } else {
+        if (handVisible) {
+          handVisible = false;
+          lastX = null; lastY = null;
+          oCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+          gestureHint.textContent = 'Waiting for hand...';
+          gestureHint.className = '';
+          statusDot.className = 'active';
+          statusText.textContent = 'Ready';
+          document.querySelectorAll('.g-row').forEach(el => el.classList.remove('active'));
+        }
+      }
+    });
+
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720, facingMode: 'user' } });
+    video.srcObject = stream;
+    await video.play();
+
+    const camera = new Camera(video, {
+      onFrame: async () => { await hands.send({ image: video }); },
+      width: 1280,
+      height: 720
+    });
+
+    await camera.start();
+
+    loadingScreen.style.opacity = '0';
+    setTimeout(() => { loadingScreen.style.display = 'none'; }, 500);
+
+    statusDot.className = 'active';
+    statusText.textContent = 'Ready';
+
+    if (!apiKey) {
+      setTimeout(() => {
+        document.getElementById('apikey-modal').classList.remove('hidden');
+      }, 800);
+    }
+
+  } catch (err) {
+    loadingScreen.querySelector('p').textContent = 'Camera error: ' + err.message;
+    loadingScreen.querySelector('.spinner').style.display = 'none';
+    statusText.textContent = 'Camera error';
+  }
+}
+
+initMediaPipe();
+</script>
+</body>
+</html>
